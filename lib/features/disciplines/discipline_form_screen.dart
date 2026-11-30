@@ -3,7 +3,11 @@ import 'package:provider/provider.dart';
 
 import '../../core/auth/validators.dart';
 import '../../core/models/discipline.dart';
+import '../../core/repositories/catalog_repositories.dart';
+import '../../core/state/auth_provider.dart';
 import '../../core/state/catalog_provider.dart';
+import '../../core/state/edit_providers.dart';
+import '../../core/widgets/snack.dart';
 import '../../core/widgets/app_text_field.dart';
 import '../../core/widgets/primary_button.dart';
 
@@ -25,11 +29,16 @@ class _DisciplineFormScreenState extends State<DisciplineFormScreen> {
   late final _teacher = TextEditingController(text: widget.initial?.teacher);
   late int _semester = widget.initial?.semester ?? 5;
   late int _color = widget.initial?.color ?? _palette.first;
+  late final DisciplineEditProvider _editor = DisciplineEditProvider(
+    context.read<DisciplinesRepository>(),
+    context.read<AuthProvider>().user!.uid,
+  )..addListener(() => setState(() {}));
 
   @override
   void dispose() {
     _title.dispose();
     _teacher.dispose();
+    _editor.dispose();
     super.dispose();
   }
 
@@ -42,8 +51,9 @@ class _DisciplineFormScreenState extends State<DisciplineFormScreen> {
       semester: _semester,
       color: _color,
     );
-    await context.read<CatalogProvider>().saveDiscipline(d);
-    if (mounted) Navigator.pop(context);
+    final ok = await _editor.save(d);
+    if (!mounted) return;
+    ok ? Navigator.pop(context) : showSnack(context, _editor.error!, error: true);
   }
 
   @override
@@ -94,7 +104,10 @@ class _DisciplineFormScreenState extends State<DisciplineFormScreen> {
                   ],
                 ),
                 const SizedBox(height: 28),
-                PrimaryButton(label: editing ? 'Зберегти зміни' : 'Створити', onPressed: _save),
+                PrimaryButton(
+                    label: editing ? 'Зберегти зміни' : 'Створити',
+                    loading: _editor.saving,
+                    onPressed: _save),
               ],
             ),
           ),

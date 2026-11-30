@@ -19,8 +19,17 @@ class AttachmentView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final a = attachment;
-    if (!a.isAsset && !File(a.path).existsSync()) {
+    // Файл завантажено в Storage, але локальної копії нема (інший пристрій) — читаємо за URL.
+    final remote = !a.isAsset && !File(a.path).existsSync() && a.url != null;
+    if (!a.isAsset && !remote && !File(a.path).existsSync()) {
       return const Center(child: Text('Файл не знайдено на пристрої'));
+    }
+    if (remote) {
+      if (a.ext == 'pdf') return PdfViewer.uri(Uri.parse(a.url!));
+      if (_images.contains(a.ext)) {
+        return InteractiveViewer(maxScale: 6, child: Center(child: Image.network(a.url!)));
+      }
+      return const Center(child: Text('Перегляд цього файлу доступний лише на пристрої-автора'));
     }
     if (a.ext == 'pdf') {
       return a.isAsset ? PdfViewer.asset(a.path) : PdfViewer.file(a.path);

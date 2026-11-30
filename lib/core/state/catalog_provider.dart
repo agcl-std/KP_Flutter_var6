@@ -1,46 +1,77 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
-import '../data/mock_data.dart';
+import '../models/attachment.dart';
 import '../models/discipline.dart';
 import '../models/study_material.dart';
-import '../storage/local_store.dart';
+import '../repositories/catalog_repositories.dart';
 
 enum SortMode { newest, oldest, title }
 
-/// Стан каталогу: дисципліни та матеріали (CRUD), пошук, фільтри, сортування.
-/// Дані зберігаються у SharedPreferences; при першому запуску беруться початкові (seed).
+/// Стан каталогу: дисципліни та матеріали, пошук, фільтри, сортування.
+/// Дані синхронізуються з Supabase через репозиторії (потоки Realtime).
 class CatalogProvider extends ChangeNotifier {
-  CatalogProvider(this._store);
+  CatalogProvider(this._disciplines, this._materials, this._files);
 
-  // v2: матеріали отримали вкладення, тож старі дані перезавантажуються із seed.
-  static const _dKey = 'disciplines_v2';
-  static const _mKey = 'materials_v2';
-  final LocalStore _store;
+  final DisciplinesRepository _disciplines;
+  final MaterialsRepository _materials;
+  final FileStorageRepository _files;
+
+  String? _uid;
+  StreamSubscription<List<Discipline>>? _dSub;
+  StreamSubscription<List<StudyMaterial>>? _mSub;
+  String? error;
 
   bool loading = true;
   List<Discipline> disciplines = [];
   List<StudyMaterial> materials = [];
-
   String query = '';
   MaterialKind? kindFilter;
   String? disciplineFilter;
   SortMode sort = SortMode.newest;
 
-  Future<void> load() async {
-    loading = true;
-    notifyListeners();
-    try {
-      final d = _store.readList(_dKey);
-      final m = _store.readList(_mKey);
-      disciplines = d == null ? MockData.seedDisciplines() : d.map(Discipline.fromJson).toList();
-      materials = m == null ? MockData.seedMaterials() : m.map(StudyMaterial.fromJson).toList();
-    } catch (_) {
-      // Пошкоджені дані — повертаємося до початкових.
-      disciplines = MockData.seedDisciplines();
-      materials = MockData.seedMaterials();
+  /// Привʼязує каталог до користувача: підписується на його колекції (null — вихід).
+  void bindUser(String? uid) {
+    if (uid == _uid) return;
+    _uid = uid;
+    _dSub?.cancel();
+    _mSub?.cancel();
+    disciplines = [];
+    materials = [];
+    error = null;
+    loading = uid != null;
+    if (uid != null) {
+      _dSub = _disciplines.watch(uid).listen((v) {
+        disciplines = v;
+        _loaded();
+      }, onError: _onError);
+      _mSub = _materials.watch(uid).listen((v) {
+        materials = v;
+        _loaded();
+      }, onError: _onError);
     }
+    // Викликається з ProxyProvider.update під час build — сповіщаємо після кадру.
+    scheduleMicrotask(notifyListeners);
+  }
+
+  void _loaded() {
     loading = false;
     notifyListeners();
+  }
+
+  void _onError(Object e) {
+    debugPrint('Supabase error: $e');
+    error = 'Не вдалося синхронізувати дані. Перевірте з’єднання.';
+    loading = false;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _dSub?.cancel();
+    _mSub?.cancel();
+    super.dispose();
   }
 
   // ---------- Вибірки ----------
@@ -108,39 +139,27 @@ class CatalogProvider extends ChangeNotifier {
   }
 
   // ---------- CRUD: дисципліни ----------
+  Future<void> saveDiscipline(Discipline d) => _disciplines.save(_uid!, d);
 
-  Future<void> saveDiscipline(Discipline d) async {
-    final i = disciplines.indexWhere((x) => x.id == d.id);
-    i < 0 ? disciplines.add(d) : disciplines[i] = d;
-    await _persist();
-  }
-
-  /// Видаляє дисципліну разом з її матеріалами.
+  /// Видаляє дисципліну разом з її матеріалами (і файлами у сховищі).
   Future<void> deleteDiscipline(String id) async {
-    disciplines.removeWhere((d) => d.id == id);
-    materials.removeWhere((m) => m.disciplineId == id);
     if (disciplineFilter == id) disciplineFilter = null;
-    await _persist();
+    for (final m in materialsOf(id)) {
+      await deleteMaterial(m.id);
+    }
+    await _disciplines.delete(_uid!, id);
   }
 
   // ---------- CRUD: матеріали ----------
-
-  Future<void> saveMaterial(StudyMaterial m) async {
-    final i = materials.indexWhere((x) => x.id == m.id);
-    i < 0 ? materials.add(m) : materials[i] = m;
-    await _persist();
-  }
+  Future<void> saveMaterial(StudyMaterial m) => _materials.save(_uid!, m);
 
   Future<void> deleteMaterial(String id) async {
-    materials.removeWhere((m) => m.id == id);
-    await _persist();
+    final m = materialById(id);
+    for (final a in m?.attachments ?? const <Attachment>[]) {
+      await _files.delete(a);
+    }
+    await _materials.delete(_uid!, id);
   }
 
   static String newId() => DateTime.now().microsecondsSinceEpoch.toString();
-
-  Future<void> _persist() async {
-    notifyListeners(); // UI оновлюється одразу, запис на диск — після
-    await _store.writeList(_dKey, disciplines.map((d) => d.toJson()).toList());
-    await _store.writeList(_mKey, materials.map((m) => m.toJson()).toList());
-  }
 }

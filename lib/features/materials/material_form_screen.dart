@@ -8,7 +8,11 @@ import 'package:provider/provider.dart';
 import '../../core/auth/validators.dart';
 import '../../core/models/attachment.dart';
 import '../../core/models/study_material.dart';
+import '../../core/repositories/catalog_repositories.dart';
+import '../../core/state/auth_provider.dart';
 import '../../core/state/catalog_provider.dart';
+import '../../core/state/edit_providers.dart';
+import '../../core/widgets/snack.dart';
 import '../../core/widgets/app_text_field.dart';
 import '../../core/widgets/primary_button.dart';
 import 'attachment_view.dart';
@@ -33,6 +37,11 @@ class _MaterialFormScreenState extends State<MaterialFormScreen> {
   late String? _disciplineId = widget.initial?.disciplineId ?? widget.disciplineId;
   late final List<Attachment> _files = [...?widget.initial?.attachments];
   bool _filesMissing = false;
+  late final MaterialEditProvider _editor = MaterialEditProvider(
+    context.read<MaterialsRepository>(),
+    context.read<FileStorageRepository>(),
+    context.read<AuthProvider>().user!.uid,
+  )..addListener(() => setState(() {}));
 
   /// Копіюємо вибраний файл у папку застосунку, щоб він не зник після переміщення оригіналу.
   Future<void> _addFiles() async {
@@ -91,6 +100,7 @@ class _MaterialFormScreenState extends State<MaterialFormScreen> {
   void dispose() {
     _title.dispose();
     _content.dispose();
+    _editor.dispose();
     super.dispose();
   }
 
@@ -117,8 +127,9 @@ class _MaterialFormScreenState extends State<MaterialFormScreen> {
       createdAt: widget.initial?.createdAt ?? DateTime.now(),
       attachments: isFiles ? _files : const [],
     );
-    await context.read<CatalogProvider>().saveMaterial(m);
-    if (mounted) Navigator.pop(context);
+    final ok = await _editor.save(m, previous: widget.initial);
+    if (!mounted) return;
+    ok ? Navigator.pop(context) : showSnack(context, _editor.error!, error: true);
   }
 
   @override
@@ -175,7 +186,10 @@ class _MaterialFormScreenState extends State<MaterialFormScreen> {
                     validator: _validateContent,
                   ),
                 const SizedBox(height: 28),
-                PrimaryButton(label: editing ? 'Зберегти зміни' : 'Створити', onPressed: _save),
+                PrimaryButton(
+                    label: editing ? 'Зберегти зміни' : 'Створити',
+                    loading: _editor.saving,
+                    onPressed: _save),
               ],
             ),
           ),
