@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:supabase/supabase.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
+import 'core/app_config.dart';
 import 'core/auth/auth_repository.dart';
 import 'core/state/auth_provider.dart';
 import 'core/repositories/catalog_repositories.dart';
@@ -58,12 +59,16 @@ class MyApp extends StatelessWidget {
       ],
       child: Consumer<SettingsProvider>(
         builder: (context, settings, _) => MaterialApp(
-          title: 'Каталог навчальних матеріалів',
+          title: AppConfig.appName,
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light,
           darkTheme: AppTheme.dark,
           themeMode: settings.themeMode,
           // Відновлення сеансу: Firebase зберігає користувача між запусками.
+          // У dev-збірці в кутку показується банер DEV.
+          builder: (context, child) => AppConfig.isDev
+              ? Banner(message: 'DEV', location: BannerLocation.topEnd, child: child!)
+              : child!,
           home: Consumer<AuthProvider>(
             builder: (context, auth, _) {
               if (!auth.ready) {

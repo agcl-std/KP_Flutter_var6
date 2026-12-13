@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      # Конфігурація prod береться з файлу, ключі — із GitHub Secrets (без правок коду).
+      - name: Build (prod)
+        run: >
+          flutter build windows --release
+          --dart-define-from-file=env/prod.json
+          --dart-define=SENTRY_DSN=${{ secrets.SENTRY_DSN }}
+          --dart-define=AMPLITUDE_API_KEY=${{ secrets.AMPLITUDE_API_KEY }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: study-materials-catalog-windows-prod
+          path: build/windows/x64/runner/Release
