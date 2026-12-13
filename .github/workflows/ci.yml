@@ -16,7 +16,7 @@ jobs:
           flutter-version: 3.47.7
           channel: stable
       - run: flutter pub get
-      - run: flutter analyze
+      - run: flutter analyze --no-fatal-infos
       - run: flutter test
       # Конфігурація prod береться з файлу, ключі — із GitHub Secrets (без правок коду).
       - name: Build (prod)

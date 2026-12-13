@@ -1,4 +1,4 @@
-/// Конфігурація середовища; значення передаються через --dart-define-from-file=env/<env>.json.
+/// Конфігурація середовища; значення передаються через --dart-define-from-file=env/ENV.json.
 class AppConfig {
   static const env = String.fromEnvironment('APP_ENV', defaultValue: 'prod');
   static const appName = String.fromEnvironment('APP_NAME', defaultValue: 'Каталог навчальних матеріалів');
