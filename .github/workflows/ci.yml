@@ -3,12 +3,15 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
 jobs:
   build-windows:
     runs-on: windows-latest
+    permissions:
+      contents: write # потрібно для створення релізу
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2.24.0
@@ -18,14 +21,30 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
-      # Конфігурація prod береться з файлу, ключі — із GitHub Secrets (без правок коду).
-      - name: Build (prod)
+      # Конфігурація береться з файлів env/*.json, ключі — із GitHub Secrets (без правок коду).
+      - name: Build (prod, release)
         run: >
           flutter build windows --release
           --dart-define-from-file=env/prod.json
           --dart-define=SENTRY_DSN=${{ secrets.SENTRY_DSN }}
           --dart-define=AMPLITUDE_API_KEY=${{ secrets.AMPLITUDE_API_KEY }}
+      - name: Build (dev, debug)
+        run: >
+          flutter build windows --debug
+          --dart-define-from-file=env/dev.json
+          --dart-define=SENTRY_DSN=${{ secrets.SENTRY_DSN }}
+          --dart-define=AMPLITUDE_API_KEY=${{ secrets.AMPLITUDE_API_KEY }}
+      - name: Zip builds
+        run: |
+          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath study-materials-catalog-windows-prod.zip
+          Compress-Archive -Path build/windows/x64/runner/Debug/* -DestinationPath study-materials-catalog-windows-dev.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: study-materials-catalog-windows-prod
-          path: build/windows/x64/runner/Release
+          name: study-materials-catalog-windows
+          path: study-materials-catalog-windows-*.zip
+      # Реліз створюється лише при пуші тега виду v1.0.0.
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v3.0.6
+        with:
+          files: study-materials-catalog-windows-*.zip
